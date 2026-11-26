@@ -68,6 +68,7 @@ import com.example.ui.room.RoomScreen
 import com.example.ui.room.RoomViewModel
 import com.example.ui.theme.SyncStageTheme
 import com.google.firebase.Firebase
+import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.auth
 import com.google.firebase.firestore.FirebaseFirestore
@@ -113,7 +114,11 @@ fun AppContent(
     pendingInviteCode: String? = null,
     onConsumeInviteCode: () -> Unit = {}
 ) {
-    var currentUser by remember { mutableStateOf(Firebase.auth.currentUser) }
+    val context = LocalContext.current
+    val isFirebaseReady = remember(context) { FirebaseApp.getApps(context).isNotEmpty() }
+    var currentUser by remember {
+        mutableStateOf(if (isFirebaseReady) Firebase.auth.currentUser else null)
+    }
     var isGuestMode by remember { mutableStateOf(false) }
     var showLaunchIntro by remember { mutableStateOf(true) }
 
@@ -122,15 +127,19 @@ fun AppContent(
         showLaunchIntro = false
     }
 
-    DisposableEffect(Unit) {
-        val listener = FirebaseAuth.AuthStateListener { auth ->
-            currentUser = auth.currentUser
-            if (auth.currentUser != null) {
-                isGuestMode = false
+    DisposableEffect(isFirebaseReady) {
+        if (!isFirebaseReady) {
+            onDispose { }
+        } else {
+            val listener = FirebaseAuth.AuthStateListener { auth ->
+                currentUser = auth.currentUser
+                if (auth.currentUser != null) {
+                    isGuestMode = false
+                }
             }
+            Firebase.auth.addAuthStateListener(listener)
+            onDispose { Firebase.auth.removeAuthStateListener(listener) }
         }
-        Firebase.auth.addAuthStateListener(listener)
-        onDispose { Firebase.auth.removeAuthStateListener(listener) }
     }
 
     Box(modifier = Modifier.fillMaxSize()) {
@@ -141,14 +150,14 @@ fun AppContent(
                     onExitGuest = { isGuestMode = false },
                     onAuthSuccess = {
                         isGuestMode = false
-                        currentUser = Firebase.auth.currentUser
+                        currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
                     }
                 )
             } else {
                 AuthScreen(
                     onAuthSuccess = {
                         isGuestMode = false
-                        currentUser = Firebase.auth.currentUser
+                        currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
                     },
                     onContinueAsGuest = {
                         isGuestMode = true

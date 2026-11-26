@@ -68,22 +68,34 @@ jobs:
           gradle-version: '9.3.1'
           cache-provider: basic
 
+      - name: Restore google-services.json if secret is provided
+        env:
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          if [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
+            echo "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
+            echo "Restored app/google-services.json from GitHub Secret."
+          elif [ ! -s app/google-services.json ]; then
+            echo "Note: app/google-services.json not present; building APK with Guest Mode enabled."
+          fi
+
       - name: Build Debug APK
         run: |
-          set -o pipefail
-          if ! gradle :app:assembleDebug \
+          set +e
+          gradle :app:assembleDebug \
             --no-daemon \
             --no-configuration-cache \
             --max-workers=2 \
             --console=plain \
             -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
-            2>&1 | tee gradle-build.log; then
+            2>&1 | tee gradle-build.log
+          BUILD_STATUS=${PIPESTATUS[0]}
+          set -e
+          if [ "$BUILD_STATUS" -ne 0 ]; then
             echo ""
             echo "===== BUILD FAILURE SUMMARY ====="
-            grep -n -E "^> Task .* FAILED|^FAILURE:|\* What went wrong:|Caused by:" gradle-build.log | tail -n 30 || true
-            echo "===== LAST 40 LOG LINES ====="
-            tail -n 40 gradle-build.log || true
-            exit 1
+            awk '/^(> Task .* FAILED|FAILURE:)/,/^(\* Try:|BUILD FAILED)/' gradle-build.log | head -n 45 || true
+            exit "$BUILD_STATUS"
           fi
 
       - name: Upload build log on failure
