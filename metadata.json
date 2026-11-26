@@ -1,0 +1,6 @@
+{
+  "name": "Watch Together",
+  "description": "Watch together with friends in real time with synced YouTube & web video playback, screen/tab sharing rooms, live reactions, and integrated chat.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

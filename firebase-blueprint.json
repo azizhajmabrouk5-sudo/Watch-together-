@@ -1,0 +1,152 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile stored privately under their UID.",
+      "type": "object",
+      "properties": {
+        "userId": { "type": "string", "description": "Firebase Auth UID of the user." },
+        "displayName": { "type": "string", "description": "Display name shown in watch rooms and chat." },
+        "photoUrl": { "type": "string", "description": "Optional avatar photo URL." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["userId", "displayName", "createdAt", "updatedAt"]
+    },
+    "WatchRoom": {
+      "title": "WatchRoom",
+      "description": "Synchronized watch-together stage room supporting YouTube, web co-browsing, direct video, and screen cast.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Room title shown to participants." },
+        "hostId": { "type": "string", "description": "UID of the room creator/host." },
+        "hostName": { "type": "string", "description": "Display name of the host." },
+        "sourceType": { "type": "string", "enum": ["youtube", "web", "video", "screen"], "description": "Active media/stage source mode." },
+        "sourceUrl": { "type": "string", "description": "Current video ID/URL or website URL." },
+        "sourceTitle": { "type": "string", "description": "Title of the current media or website." },
+        "playbackState": { "type": "string", "enum": ["playing", "paused", "buffering"], "description": "Synchronized playback state." },
+        "positionMs": { "type": "integer", "description": "Media playback position in milliseconds." },
+        "playbackRate": { "type": "number", "description": "Playback speed multiplier (0.25 to 4.0)." },
+        "webScrollY": { "type": "integer", "description": "Vertical scroll offset in pixels for web co-browsing." },
+        "controlMode": { "type": "string", "enum": ["host_only", "everyone"], "description": "Who can control media playback and source." },
+        "status": { "type": "string", "enum": ["active", "ended"], "description": "Room lifecycle state." },
+        "screenSharingUid": { "type": "string", "description": "Optional UID of the participant currently casting their screen." },
+        "memberUids": { "type": "array", "description": "Bounded list (max 25) of joined participant UIDs." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["title", "hostId", "hostName", "sourceType", "sourceUrl", "sourceTitle", "playbackState", "positionMs", "playbackRate", "webScrollY", "controlMode", "status", "memberUids", "createdAt", "updatedAt"]
+    },
+    "ChatMessage": {
+      "title": "ChatMessage",
+      "description": "Real-time text chat message or live emoji reaction inside a watch room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Parent watch room ID." },
+        "senderId": { "type": "string", "description": "UID of the message author." },
+        "senderName": { "type": "string", "description": "Display name of the message author." },
+        "senderPhotoUrl": { "type": "string", "description": "Optional avatar URL of the message author." },
+        "text": { "type": "string", "description": "Message body or reaction label." },
+        "messageType": { "type": "string", "enum": ["text", "system", "reaction"], "description": "Chat entry type." },
+        "reactionEmoji": { "type": "string", "description": "Optional emoji character for live reactions." },
+        "memberUids": { "type": "array", "description": "Denormalized member UIDs for query access control." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["roomId", "senderId", "senderName", "text", "messageType", "memberUids", "createdAt"]
+    },
+    "QueueItem": {
+      "title": "QueueItem",
+      "description": "Queued YouTube video, direct video URL, or website link in a watch room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Parent watch room ID." },
+        "addedByUid": { "type": "string", "description": "UID of the user who queued this item." },
+        "addedByName": { "type": "string", "description": "Display name of the user who queued this item." },
+        "title": { "type": "string", "description": "Display title of the queued item." },
+        "sourceType": { "type": "string", "enum": ["youtube", "web", "video"], "description": "Source type of the queued item." },
+        "sourceUrl": { "type": "string", "description": "Video URL/ID or web URL." },
+        "thumbnailUrl": { "type": "string", "description": "Optional preview thumbnail URL." },
+        "orderIndex": { "type": "integer", "description": "Queue ordering index." },
+        "memberUids": { "type": "array", "description": "Denormalized member UIDs for query access control." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["roomId", "addedByUid", "addedByName", "title", "sourceType", "sourceUrl", "orderIndex", "memberUids", "createdAt"]
+    },
+    "RoomParticipant": {
+      "title": "RoomParticipant",
+      "description": "Live participant presence record inside a watch room.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Parent watch room ID." },
+        "userId": { "type": "string", "description": "UID of the participant." },
+        "displayName": { "type": "string", "description": "Display name of the participant." },
+        "photoUrl": { "type": "string", "description": "Optional avatar URL." },
+        "sharingScreen": { "type": "boolean", "description": "Whether this participant is currently sharing their screen." },
+        "memberUids": { "type": "array", "description": "Denormalized member UIDs for query access control." },
+        "lastActiveAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["roomId", "userId", "displayName", "sharingScreen", "memberUids", "lastActiveAt", "createdAt"]
+    },
+    "ScreenFrame": {
+      "title": "ScreenFrame",
+      "description": "Latest live screen-share snapshot frame relayed to room members.",
+      "type": "object",
+      "properties": {
+        "roomId": { "type": "string", "description": "Parent watch room ID." },
+        "sharerId": { "type": "string", "description": "UID of the participant sharing their screen." },
+        "sharerName": { "type": "string", "description": "Display name of the screen sharer." },
+        "frameBase64": { "type": "string", "description": "JPEG/WebP compressed screen frame encoded in Base64." },
+        "frameWidth": { "type": "integer", "description": "Captured frame width in pixels." },
+        "frameHeight": { "type": "integer", "description": "Captured frame height in pixels." },
+        "sequence": { "type": "integer", "description": "Monotonic frame counter." },
+        "active": { "type": "boolean", "description": "Whether screen sharing is currently active." },
+        "updatedAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["roomId", "sharerId", "sharerName", "frameBase64", "frameWidth", "frameHeight", "sequence", "active", "updatedAt"]
+    },
+    "SavedMediaItem": {
+      "title": "SavedMediaItem",
+      "description": "User watchlist item synced from Guest mode or saved for quick watch party hosting.",
+      "type": "object",
+      "properties": {
+        "title": { "type": "string", "description": "Display title of the saved video or site." },
+        "sourceType": { "type": "string", "enum": ["youtube", "web", "video"], "description": "Media source type." },
+        "sourceUrl": { "type": "string", "description": "YouTube, video, or web URL." },
+        "thumbnailUrl": { "type": "string", "description": "Optional preview thumbnail URL." },
+        "createdAt": { "type": "string", "format": "date-time", "description": "Server timestamp (FieldValue.serverTimestamp())." }
+      },
+      "required": ["title", "sourceType", "sourceUrl", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Private user profile documents keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/savedMedia/{itemId}": {
+      "schema": { "$ref": "#/entities/SavedMediaItem" },
+      "description": "Personal watchlist items including items migrated from Guest mode upon Google Sign-In."
+    },
+    "/rooms/{roomId}": {
+      "schema": { "$ref": "#/entities/WatchRoom" },
+      "description": "Watch rooms keyed by short invite code."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": { "$ref": "#/entities/ChatMessage" },
+      "description": "Real-time text chat and reaction messages in a watch room."
+    },
+    "/rooms/{roomId}/queue/{queueItemId}": {
+      "schema": { "$ref": "#/entities/QueueItem" },
+      "description": "Shared video and website queue items in a watch room."
+    },
+    "/rooms/{roomId}/participants/{participantUid}": {
+      "schema": { "$ref": "#/entities/RoomParticipant" },
+      "description": "Active room participant presence entries."
+    },
+    "/rooms/{roomId}/screenFeed/{frameId}": {
+      "schema": { "$ref": "#/entities/ScreenFrame" },
+      "description": "Single-document live screen cast frame feed (frameId='latest')."
+    }
+  }
+}

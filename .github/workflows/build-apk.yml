@@ -1,0 +1,53 @@
+name: Build & Release Watch Together APK
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Decode debug keystore
+        run: base64 -d debug.keystore.base64 > debug.keystore
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
+
+      - name: Build Debug APK
+        run: gradle :app:assembleDebug --no-daemon
+
+      - name: Prepare APK artifact
+        run: cp app/build/outputs/apk/debug/app-debug.apk watch-together-debug.apk
+
+      - name: Upload APK workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: watch-together-debug-apk
+          path: watch-together-debug.apk
+
+      - name: Publish Latest Release APK Link
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Watch Together (Latest APK)
+          body: Download and install `watch-together-debug.apk` on Android.
+          files: watch-together-debug.apk
+          prerelease: false
+          make_latest: true

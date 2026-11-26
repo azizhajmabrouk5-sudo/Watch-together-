@@ -1,0 +1,339 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Primitive Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isValidTimestamp(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidMemberList(members) {
+      return members is list &&
+             members.size() >= 1 &&
+             members.size() <= 25 &&
+             members[0] is string;
+    }
+
+    // --- Validation Helpers ---
+
+    function isValidUserProfile(data) {
+      return data.userId is string && data.userId.size() >= 1 && data.userId.size() <= 128 &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidWatchRoom(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 80 &&
+             data.hostId is string && data.hostId.size() >= 1 && data.hostId.size() <= 128 &&
+             data.hostName is string && data.hostName.size() >= 1 && data.hostName.size() <= 60 &&
+             data.sourceType in ['youtube', 'web', 'video', 'screen'] &&
+             data.sourceUrl is string && data.sourceUrl.size() <= 1000 &&
+             data.sourceTitle is string && data.sourceTitle.size() <= 140 &&
+             data.playbackState in ['playing', 'paused', 'buffering'] &&
+             data.positionMs is int && data.positionMs >= 0 && data.positionMs <= 86400000 &&
+             data.playbackRate is number && data.playbackRate >= 0.25 && data.playbackRate <= 4.0 &&
+             data.webScrollY is int && data.webScrollY >= 0 && data.webScrollY <= 1000000 &&
+             data.controlMode in ['host_only', 'everyone'] &&
+             data.status in ['active', 'ended'] &&
+             (!('screenSharingUid' in data) || (data.screenSharingUid is string && data.screenSharingUid.size() >= 1 && data.screenSharingUid.size() <= 128)) &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt) &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidChatMessage(data, roomId) {
+      return data.roomId == roomId &&
+             data.senderId is string && data.senderId == request.auth.uid &&
+             data.senderName is string && data.senderName.size() >= 1 && data.senderName.size() <= 60 &&
+             (!('senderPhotoUrl' in data) || (data.senderPhotoUrl is string && data.senderPhotoUrl.size() <= 500)) &&
+             data.text is string && data.text.size() >= 1 && data.text.size() <= 500 &&
+             data.messageType in ['text', 'system', 'reaction'] &&
+             (!('reactionEmoji' in data) || (data.reactionEmoji is string && data.reactionEmoji.size() >= 1 && data.reactionEmoji.size() <= 16)) &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidQueueItem(data, roomId) {
+      return data.roomId == roomId &&
+             data.addedByUid is string && data.addedByUid == request.auth.uid &&
+             data.addedByName is string && data.addedByName.size() >= 1 && data.addedByName.size() <= 60 &&
+             data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.sourceType in ['youtube', 'web', 'video'] &&
+             data.sourceUrl is string && data.sourceUrl.size() >= 1 && data.sourceUrl.size() <= 1000 &&
+             (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500)) &&
+             data.orderIndex is int && data.orderIndex >= 0 &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidRoomParticipant(data, roomId, participantUid) {
+      return data.roomId == roomId &&
+             data.userId == participantUid &&
+             data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 60 &&
+             (!('photoUrl' in data) || (data.photoUrl is string && data.photoUrl.size() <= 500)) &&
+             data.sharingScreen is bool &&
+             isValidMemberList(data.memberUids) &&
+             isValidTimestamp(data.lastActiveAt) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    function isValidScreenFrame(data, roomId) {
+      return data.roomId == roomId &&
+             data.sharerId is string && data.sharerId == request.auth.uid &&
+             data.sharerName is string && data.sharerName.size() >= 1 && data.sharerName.size() <= 60 &&
+             data.frameBase64 is string && data.frameBase64.size() <= 450000 &&
+             data.frameWidth is int && data.frameWidth >= 1 && data.frameWidth <= 1920 &&
+             data.frameHeight is int && data.frameHeight >= 1 && data.frameHeight <= 1920 &&
+             data.sequence is int && data.sequence >= 0 &&
+             data.active is bool &&
+             isValidTimestamp(data.updatedAt);
+    }
+
+    function isValidSavedMedia(data) {
+      return data.title is string && data.title.size() >= 1 && data.title.size() <= 140 &&
+             data.sourceType in ['youtube', 'web', 'video'] &&
+             data.sourceUrl is string && data.sourceUrl.size() >= 1 && data.sourceUrl.size() <= 1000 &&
+             (!('thumbnailUrl' in data) || (data.thumbnailUrl is string && data.thumbnailUrl.size() <= 500)) &&
+             isValidTimestamp(data.createdAt);
+    }
+
+    // --- Collection Rules ---
+
+    match /users/{userId} {
+      allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+      allow create: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       incoming().userId == request.auth.uid &&
+                       incoming().keys().hasAll(['userId', 'displayName', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['userId', 'displayName', 'photoUrl', 'createdAt', 'updatedAt']) &&
+                       isValidUserProfile(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(userId) &&
+                       request.auth.uid == userId &&
+                       isValidUserProfile(incoming()) &&
+                       incoming().userId == existing().userId &&
+                       incoming().createdAt == existing().createdAt &&
+                       incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'updatedAt']);
+
+      allow delete: if isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+
+      match /savedMedia/{itemId} {
+        allow get, list: if isSignedIn() && request.auth.uid == userId;
+
+        allow create: if isSignedIn() &&
+                         isValidId(userId) &&
+                         isValidId(itemId) &&
+                         request.auth.uid == userId &&
+                         incoming().keys().hasAll(['title', 'sourceType', 'sourceUrl', 'createdAt']) &&
+                         incoming().keys().hasOnly(['title', 'sourceType', 'sourceUrl', 'thumbnailUrl', 'createdAt']) &&
+                         isValidSavedMedia(incoming());
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() && isValidId(userId) && isValidId(itemId) && request.auth.uid == userId;
+      }
+    }
+
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isValidId(roomId);
+      allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+      allow create: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       incoming().hostId == request.auth.uid &&
+                       request.auth.uid in incoming().memberUids &&
+                       incoming().status == 'active' &&
+                       incoming().keys().hasAll(['title', 'hostId', 'hostName', 'sourceType', 'sourceUrl', 'sourceTitle', 'playbackState', 'positionMs', 'playbackRate', 'webScrollY', 'controlMode', 'status', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       incoming().keys().hasOnly(['title', 'hostId', 'hostName', 'sourceType', 'sourceUrl', 'sourceTitle', 'playbackState', 'positionMs', 'playbackRate', 'webScrollY', 'controlMode', 'status', 'screenSharingUid', 'memberUids', 'createdAt', 'updatedAt']) &&
+                       isValidWatchRoom(incoming());
+
+      allow update: if isSignedIn() &&
+                       isValidId(roomId) &&
+                       isValidWatchRoom(incoming()) &&
+                       existing().status != 'ended' &&
+                       incoming().hostId == existing().hostId &&
+                       incoming().hostName == existing().hostName &&
+                       incoming().createdAt == existing().createdAt && (
+                         // Branch 1: Host full stage & room control
+                         (
+                           existing().hostId == request.auth.uid &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'title', 'sourceType', 'sourceUrl', 'sourceTitle',
+                             'playbackState', 'positionMs', 'playbackRate', 'webScrollY',
+                             'controlMode', 'status', 'screenSharingUid', 'memberUids', 'updatedAt'
+                           ])
+                         ) ||
+                         // Branch 2: Member collaborative stage control when controlMode == 'everyone'
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           existing().controlMode == 'everyone' &&
+                           incoming().diff(existing()).affectedKeys().hasOnly([
+                             'sourceType', 'sourceUrl', 'sourceTitle',
+                             'playbackState', 'positionMs', 'playbackRate', 'webScrollY',
+                             'screenSharingUid', 'updatedAt'
+                           ])
+                         ) ||
+                         // Branch 3: Join room via invite code (self-append to memberUids)
+                         (
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                           incoming().memberUids.hasAll(existing().memberUids) &&
+                           request.auth.uid in incoming().memberUids &&
+                           incoming().memberUids.size() <= existing().memberUids.size() + 1
+                         ) ||
+                         // Branch 4: Leave room (non-host self-removal from memberUids)
+                         (
+                           request.auth.uid in existing().memberUids &&
+                           request.auth.uid != existing().hostId &&
+                           incoming().diff(existing()).affectedKeys().hasOnly(['memberUids', 'updatedAt']) &&
+                           existing().memberUids.hasAll(incoming().memberUids) &&
+                           !(request.auth.uid in incoming().memberUids)
+                         )
+                       );
+
+      allow delete: if isSignedIn() && isValidId(roomId) && existing().hostId == request.auth.uid;
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn() &&
+                      isValidId(roomId) &&
+                      isValidId(messageId) &&
+                      request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(messageId) &&
+                         incoming().keys().hasAll(['roomId', 'senderId', 'senderName', 'text', 'messageType', 'memberUids', 'createdAt']) &&
+                         incoming().keys().hasOnly(['roomId', 'senderId', 'senderName', 'senderPhotoUrl', 'text', 'messageType', 'reactionEmoji', 'memberUids', 'createdAt']) &&
+                         isValidChatMessage(incoming(), roomId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(messageId) &&
+                         (existing().senderId == request.auth.uid ||
+                          get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid);
+      }
+
+      match /queue/{queueItemId} {
+        allow get: if isSignedIn() &&
+                      isValidId(roomId) &&
+                      isValidId(queueItemId) &&
+                      request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(queueItemId) &&
+                         incoming().keys().hasAll(['roomId', 'addedByUid', 'addedByName', 'title', 'sourceType', 'sourceUrl', 'orderIndex', 'memberUids', 'createdAt']) &&
+                         incoming().keys().hasOnly(['roomId', 'addedByUid', 'addedByName', 'title', 'sourceType', 'sourceUrl', 'thumbnailUrl', 'orderIndex', 'memberUids', 'createdAt']) &&
+                         isValidQueueItem(incoming(), roomId) &&
+                         request.auth.uid in incoming().memberUids &&
+                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow update: if false;
+
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(queueItemId) &&
+                         (existing().addedByUid == request.auth.uid ||
+                          get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid);
+      }
+
+      match /participants/{participantUid} {
+        allow get: if isSignedIn() &&
+                      isValidId(roomId) &&
+                      isValidId(participantUid) &&
+                      request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow list: if isSignedIn() && request.auth.uid in resource.data.memberUids;
+
+        allow create: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(participantUid) &&
+                         request.auth.uid == participantUid &&
+                         incoming().keys().hasAll(['roomId', 'userId', 'displayName', 'sharingScreen', 'memberUids', 'lastActiveAt', 'createdAt']) &&
+                         incoming().keys().hasOnly(['roomId', 'userId', 'displayName', 'photoUrl', 'sharingScreen', 'memberUids', 'lastActiveAt', 'createdAt']) &&
+                         isValidRoomParticipant(incoming(), roomId, participantUid) &&
+                         request.auth.uid in incoming().memberUids &&
+                         exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                         request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow update: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(participantUid) &&
+                         request.auth.uid == participantUid &&
+                         isValidRoomParticipant(incoming(), roomId, participantUid) &&
+                         incoming().roomId == existing().roomId &&
+                         incoming().userId == existing().userId &&
+                         incoming().createdAt == existing().createdAt &&
+                         request.auth.uid in incoming().memberUids &&
+                         incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoUrl', 'sharingScreen', 'memberUids', 'lastActiveAt']);
+
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         isValidId(participantUid) &&
+                         (request.auth.uid == participantUid ||
+                          get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid);
+      }
+
+      match /screenFeed/{frameId} {
+        allow get: if isSignedIn() &&
+                      isValidId(roomId) &&
+                      frameId == 'latest' &&
+                      request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids;
+
+        allow list: if false;
+
+        allow create, update: if isSignedIn() &&
+                                 isValidId(roomId) &&
+                                 frameId == 'latest' &&
+                                 incoming().keys().hasAll(['roomId', 'sharerId', 'sharerName', 'frameBase64', 'frameWidth', 'frameHeight', 'sequence', 'active', 'updatedAt']) &&
+                                 incoming().keys().hasOnly(['roomId', 'sharerId', 'sharerName', 'frameBase64', 'frameWidth', 'frameHeight', 'sequence', 'active', 'updatedAt']) &&
+                                 isValidScreenFrame(incoming(), roomId) &&
+                                 exists(/databases/$(database)/documents/rooms/$(roomId)) &&
+                                 request.auth.uid in get(/databases/$(database)/documents/rooms/$(roomId)).data.memberUids &&
+                                 (get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid ||
+                                  get(/databases/$(database)/documents/rooms/$(roomId)).data.controlMode == 'everyone');
+
+        allow delete: if isSignedIn() &&
+                         isValidId(roomId) &&
+                         frameId == 'latest' &&
+                         (existing().sharerId == request.auth.uid ||
+                          get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId == request.auth.uid);
+      }
+    }
+  }
+}
