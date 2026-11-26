@@ -2,9 +2,16 @@ package com.example.auth
 
 import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.util.Log
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -35,7 +42,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,6 +54,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.scale
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -63,6 +72,8 @@ import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
+import androidx.credentials.exceptions.GetCredentialUnsupportedException
+import androidx.credentials.exceptions.NoCredentialException
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -82,6 +93,12 @@ import kotlinx.coroutines.flow.callbackFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import kotlinx.coroutines.withContext
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
+}
 
 fun FirebaseAuth.authStateFlow(): Flow<FirebaseUser?> = callbackFlow {
     val listener = FirebaseAuth.AuthStateListener { auth ->
@@ -133,7 +150,8 @@ fun attemptAutoSignIn(
         .build()
     scope.launch {
         try {
-            val cred = credentialManager.getCredential(context, request).credential
+            val hostContext = context.findActivity() ?: context
+            val cred = credentialManager.getCredential(hostContext, request).credential
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -156,22 +174,47 @@ fun onGoogleSignInClicked(
     onAuthCancelled: () -> Unit = {}
 ) {
     if (FirebaseApp.getApps(context).isEmpty()) {
-        onAuthError("Google Sign-In is unavailable in this APK (missing google-services.json). Use Guest Mode to watch YouTube & movie websites.")
+        onAuthError("Google Sign-In requires google-services.json in the build. Add GOOGLE_SERVICES_JSON to GitHub Secrets and rebuild the APK.")
         return
     }
     val clientId = resolveDefaultWebClientId(context)
     if (clientId == null) {
-        onAuthError("Google Sign-In configuration missing: default_web_client_id not found")
+        onAuthError("Google Sign-In configuration missing: default_web_client_id not found.")
         return
     }
-    val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
-    val request = GetCredentialRequest.Builder()
-        .addCredentialOption(signInOption)
-        .build()
     scope.launch {
+        val activityContext = context.findActivity() ?: context
         try {
-            val activityContext = context as? Activity ?: context
-            val cred = credentialManager.getCredential(activityContext, request).credential
+            val signInOption = GetSignInWithGoogleOption.Builder(serverClientId = clientId).build()
+            val primaryRequest = GetCredentialRequest.Builder()
+                .addCredentialOption(signInOption)
+                .build()
+            val cred = try {
+                credentialManager.getCredential(activityContext, primaryRequest).credential
+            } catch (e: NoCredentialException) {
+                Log.w("Auth", "Primary Google Sign-In found no credential, retrying GoogleIdOption", e)
+                val fallbackOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(clientId)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val fallbackRequest = GetCredentialRequest.Builder()
+                    .addCredentialOption(fallbackOption)
+                    .build()
+                credentialManager.getCredential(activityContext, fallbackRequest).credential
+            } catch (e: GetCredentialUnsupportedException) {
+                Log.w("Auth", "Primary Google Sign-In unsupported, retrying GoogleIdOption", e)
+                val fallbackOption = GetGoogleIdOption.Builder()
+                    .setFilterByAuthorizedAccounts(false)
+                    .setServerClientId(clientId)
+                    .setAutoSelectEnabled(false)
+                    .build()
+                val fallbackRequest = GetCredentialRequest.Builder()
+                    .addCredentialOption(fallbackOption)
+                    .build()
+                credentialManager.getCredential(activityContext, fallbackRequest).credential
+            }
+
             if (cred is CustomCredential && cred.type == TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
                 val token = GoogleIdTokenCredential.createFrom(cred.data).idToken
                 Firebase.auth.signInWithCredential(GoogleAuthProvider.getCredential(token, null)).await()
@@ -184,7 +227,7 @@ fun onGoogleSignInClicked(
             onAuthCancelled()
         } catch (e: Exception) {
             Log.e("Auth", "Google Sign-In failed", e)
-            onAuthError(e.localizedMessage ?: "Sign in failed. Please try again.")
+            onAuthError(e.localizedMessage ?: "Sign in failed. Please verify your Google account on this device.")
         }
     }
 }
@@ -210,8 +253,7 @@ fun signOut(
 
 @Composable
 fun AuthScreen(
-    onAuthSuccess: () -> Unit,
-    onContinueAsGuest: () -> Unit = {}
+    onAuthSuccess: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -220,6 +262,10 @@ fun AuthScreen(
     var isCheckingSession by remember { mutableStateOf(true) }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+
+    val primaryColor = MaterialTheme.colorScheme.primary
+    val secondaryColor = MaterialTheme.colorScheme.secondary
+    val bgColor = MaterialTheme.colorScheme.background
 
     LaunchedEffect(Unit) {
         attemptAutoSignIn(
@@ -239,15 +285,27 @@ fun AuthScreen(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        MaterialTheme.colorScheme.background,
-                        MaterialTheme.colorScheme.surface,
-                        MaterialTheme.colorScheme.background
-                    )
+            .background(bgColor)
+            .drawBehind {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(primaryColor.copy(alpha = 0.22f), Color.Transparent),
+                        center = Offset(size.width * 0.85f, size.height * 0.12f),
+                        radius = size.width * 0.85f
+                    ),
+                    radius = size.width * 0.85f,
+                    center = Offset(size.width * 0.85f, size.height * 0.12f)
                 )
-            )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(secondaryColor.copy(alpha = 0.16f), Color.Transparent),
+                        center = Offset(size.width * 0.12f, size.height * 0.88f),
+                        radius = size.width * 0.78f
+                    ),
+                    radius = size.width * 0.78f,
+                    center = Offset(size.width * 0.12f, size.height * 0.88f)
+                )
+            }
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
@@ -257,19 +315,27 @@ fun AuthScreen(
                 .widthIn(max = 520.dp)
                 .fillMaxSize()
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(horizontal = 24.dp, vertical = 22.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.SpaceBetween
         ) {
-            Spacer(Modifier.height(8.dp))
-
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Surface(
-                    shape = RoundedCornerShape(24.dp),
-                    tonalElevation = 6.dp,
+                    shape = RoundedCornerShape(26.dp),
+                    tonalElevation = 8.dp,
+                    shadowElevation = 14.dp,
+                    border = BorderStroke(
+                        1.dp,
+                        Brush.linearGradient(
+                            colors = listOf(
+                                primaryColor.copy(alpha = 0.45f),
+                                secondaryColor.copy(alpha = 0.35f)
+                            )
+                        )
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(210.dp)
+                        .height(220.dp)
                 ) {
                     Box {
                         Image(
@@ -284,29 +350,59 @@ fun AuthScreen(
                                 .background(
                                     Brush.verticalGradient(
                                         colors = listOf(
-                                            Color.Transparent,
-                                            MaterialTheme.colorScheme.background.copy(alpha = 0.85f)
+                                            Color.Black.copy(alpha = 0.15f),
+                                            MaterialTheme.colorScheme.background.copy(alpha = 0.92f)
                                         )
                                     )
                                 )
                         )
+
+                        Surface(
+                            color = MaterialTheme.colorScheme.background.copy(alpha = 0.72f),
+                            shape = RoundedCornerShape(999.dp),
+                            border = BorderStroke(1.dp, secondaryColor.copy(alpha = 0.45f)),
+                            modifier = Modifier
+                                .align(Alignment.TopEnd)
+                                .padding(14.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(7.dp)
+                                        .clip(CircleShape)
+                                        .background(secondaryColor)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    text = "LIVE SYNC",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = secondaryColor,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+
                         Row(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .padding(16.dp),
+                                .padding(18.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Surface(
                                 shape = CircleShape,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(36.dp)
+                                color = primaryColor,
+                                shadowElevation = 6.dp,
+                                modifier = Modifier.size(42.dp)
                             ) {
                                 Box(contentAlignment = Alignment.Center) {
                                     Icon(
                                         imageVector = Icons.Filled.PlayCircle,
                                         contentDescription = null,
                                         tint = Color.White,
-                                        modifier = Modifier.size(22.dp)
+                                        modifier = Modifier.size(25.dp)
                                     )
                                 }
                             }
@@ -315,10 +411,11 @@ fun AuthScreen(
                                 Text(
                                     text = "WATCH TOGETHER",
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.secondary
+                                    color = secondaryColor,
+                                    fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Real-Time Social Theater",
+                                    text = "Private Cinema Lounge",
                                     style = MaterialTheme.typography.titleLarge,
                                     color = MaterialTheme.colorScheme.onBackground
                                 )
@@ -330,14 +427,15 @@ fun AuthScreen(
                 Spacer(Modifier.height(24.dp))
 
                 Text(
-                    text = "Your shared theater, synced to the millisecond",
+                    text = "Watch Movies & Videos Together in Real Time",
                     style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onBackground,
                     textAlign = TextAlign.Center
                 )
-                Spacer(Modifier.height(10.dp))
+                Spacer(Modifier.height(8.dp))
                 Text(
-                    text = "Watch YouTube, co-browse websites, cast your screen, and chat live with friends in private invite rooms.",
+                    text = "Create private rooms with a link or code, stream YouTube or any movie website, cast your screen, and chat live.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                     textAlign = TextAlign.Center
@@ -349,20 +447,20 @@ fun AuthScreen(
                     FeatureHighlightRow(
                         icon = Icons.Filled.Sync,
                         tint = MaterialTheme.colorScheme.secondary,
-                        title = "Real-Time Playback Sync",
-                        subtitle = "Play, pause, seek, and change speed together"
+                        title = "Millisecond Playback Sync",
+                        subtitle = "Play, pause, seek, and match speeds effortlessly"
                     )
                     FeatureHighlightRow(
                         icon = Icons.Filled.Cast,
                         tint = MaterialTheme.colorScheme.primary,
-                        title = "YouTube, Web & Screen Share",
-                        subtitle = "Switch seamlessly between videos, sites, and live screen cast"
+                        title = "YouTube, Any Website & Cast",
+                        subtitle = "Open movie sites, links, or stream your screen live"
                     )
                     FeatureHighlightRow(
                         icon = Icons.AutoMirrored.Filled.Chat,
                         tint = MaterialTheme.colorScheme.tertiary,
-                        title = "Integrated Live Chat & Reactions",
-                        subtitle = "Instant text chat, watch queue, and floating emoji bursts"
+                        title = "Private Rooms & Live Chat",
+                        subtitle = "Invite friends with a link, build a queue, react live"
                     )
                 }
             }
@@ -376,21 +474,30 @@ fun AuthScreen(
                 if (errorMessage != null) {
                     Card(
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer
+                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.9f)
                         ),
-                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                        shape = RoundedCornerShape(16.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(bottom = 12.dp)
+                            .padding(bottom = 14.dp)
                     ) {
                         Text(
                             text = errorMessage!!,
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onErrorContainer,
-                            modifier = Modifier.padding(12.dp)
+                            modifier = Modifier.padding(14.dp)
                         )
                     }
                 }
+
+                val interactionSource = remember { MutableInteractionSource() }
+                val isPressed by interactionSource.collectIsPressedAsState()
+                val scale by animateFloatAsState(
+                    targetValue = if (isPressed) 0.98f else 1f,
+                    animationSpec = spring(stiffness = Spring.StiffnessMedium),
+                    label = "google_btn_scale"
+                )
 
                 Button(
                     onClick = {
@@ -414,67 +521,76 @@ fun AuthScreen(
                         )
                     },
                     enabled = !isLoading && !isCheckingSession,
-                    shape = RoundedCornerShape(16.dp),
+                    interactionSource = interactionSource,
+                    shape = RoundedCornerShape(18.dp),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.primary,
-                        contentColor = Color.White
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF141824),
+                        disabledContainerColor = Color.White.copy(alpha = 0.65f),
+                        disabledContentColor = Color(0xFF141824)
+                    ),
+                    elevation = ButtonDefaults.buttonElevation(
+                        defaultElevation = 8.dp,
+                        pressedElevation = 2.dp
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(56.dp)
+                        .height(58.dp)
+                        .scale(scale)
                         .testTag("google_sign_in_button")
                 ) {
                     if (isLoading || isCheckingSession) {
                         CircularProgressIndicator(
                             modifier = Modifier.size(22.dp),
-                            color = Color.White,
+                            color = primaryColor,
                             strokeWidth = 2.5.dp
                         )
                         Spacer(Modifier.width(12.dp))
                         Text(
-                            text = if (isCheckingSession) "Checking session..." else "Signing in...",
-                            style = MaterialTheme.typography.labelLarge
+                            text = if (isCheckingSession) "Checking Google session..." else "Signing in with Google...",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.Bold
                         )
                     } else {
+                        Surface(
+                            shape = CircleShape,
+                            color = primaryColor,
+                            modifier = Modifier.size(28.dp)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = "G",
+                                    style = MaterialTheme.typography.titleSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = Color.White
+                                )
+                            }
+                        }
+                        Spacer(Modifier.width(12.dp))
                         Text(
-                            text = "Sign in with Google",
+                            text = "Continue with Google",
                             style = MaterialTheme.typography.titleMedium,
                             fontWeight = FontWeight.Bold
                         )
                     }
                 }
 
-                Spacer(Modifier.height(10.dp))
-                OutlinedButton(
-                    onClick = onContinueAsGuest,
-                    enabled = !isLoading,
-                    shape = RoundedCornerShape(16.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(50.dp)
-                        .testTag("continue_as_guest_button")
+                Spacer(Modifier.height(14.dp))
+                Surface(
+                    shape = RoundedCornerShape(999.dp),
+                    color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
                 ) {
                     Text(
-                        text = "Continue as Guest",
-                        style = MaterialTheme.typography.titleSmall
+                        text = "Created by aziz belhaj",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.secondary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .padding(horizontal = 16.dp, vertical = 7.dp)
+                            .testTag("auth_creator_credit")
                     )
                 }
-
-                Spacer(Modifier.height(10.dp))
-                Text(
-                    text = "Guest mode lets you watch YouTube & browse locally. Sign in with Google for live friend rooms & chat.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Spacer(Modifier.height(12.dp))
-                Text(
-                    text = "Created by aziz belhaj",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.secondary,
-                    textAlign = TextAlign.Center,
-                    modifier = Modifier.testTag("auth_creator_credit")
-                )
             }
         }
     }
@@ -488,8 +604,10 @@ private fun FeatureHighlightRow(
     subtitle: String
 ) {
     Surface(
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
-        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.58f),
+        shape = RoundedCornerShape(16.dp),
+        border = BorderStroke(1.dp, tint.copy(alpha = 0.22f)),
+        tonalElevation = 2.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
         Row(
@@ -498,7 +616,7 @@ private fun FeatureHighlightRow(
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
+                    .size(42.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(tint.copy(alpha = 0.16f)),
                 contentAlignment = Alignment.Center

@@ -58,10 +58,8 @@ import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import com.example.auth.AuthScreen
 import com.example.auth.signOut
-import com.example.data.GuestSessionStore
 import com.example.data.SyncStageRepository
 import com.example.model.MediaUrlParser
-import com.example.ui.guest.GuestStageScreen
 import com.example.ui.home.HomeScreen
 import com.example.ui.home.HomeViewModel
 import com.example.ui.room.RoomScreen
@@ -119,11 +117,10 @@ fun AppContent(
     var currentUser by remember {
         mutableStateOf(if (isFirebaseReady) Firebase.auth.currentUser else null)
     }
-    var isGuestMode by remember { mutableStateOf(false) }
     var showLaunchIntro by remember { mutableStateOf(true) }
 
     LaunchedEffect(Unit) {
-        delay(1800L)
+        delay(1700L)
         showLaunchIntro = false
     }
 
@@ -133,9 +130,6 @@ fun AppContent(
         } else {
             val listener = FirebaseAuth.AuthStateListener { auth ->
                 currentUser = auth.currentUser
-                if (auth.currentUser != null) {
-                    isGuestMode = false
-                }
             }
             Firebase.auth.addAuthStateListener(listener)
             onDispose { Firebase.auth.removeAuthStateListener(listener) }
@@ -145,25 +139,11 @@ fun AppContent(
     Box(modifier = Modifier.fillMaxSize()) {
         val user = currentUser
         if (user == null) {
-            if (isGuestMode) {
-                GuestStageScreen(
-                    onExitGuest = { isGuestMode = false },
-                    onAuthSuccess = {
-                        isGuestMode = false
-                        currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
-                    }
-                )
-            } else {
-                AuthScreen(
-                    onAuthSuccess = {
-                        isGuestMode = false
-                        currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
-                    },
-                    onContinueAsGuest = {
-                        isGuestMode = true
-                    }
-                )
-            }
+            AuthScreen(
+                onAuthSuccess = {
+                    currentUser = if (isFirebaseReady) Firebase.auth.currentUser else null
+                }
+            )
         } else {
             val uid = user.uid
             val displayName = user.displayName?.takeIf { it.isNotBlank() }
@@ -194,13 +174,16 @@ fun AppContent(
 
 @Composable
 private fun LaunchIntroOverlay(onDismiss: () -> Unit) {
+    val primaryGlow = MaterialTheme.colorScheme.primary
+    val secondaryGlow = MaterialTheme.colorScheme.secondary
+
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(
-                Brush.verticalGradient(
+                Brush.radialGradient(
                     colors = listOf(
-                        MaterialTheme.colorScheme.background,
+                        primaryGlow.copy(alpha = 0.24f),
                         MaterialTheme.colorScheme.surface,
                         MaterialTheme.colorScheme.background
                     )
@@ -219,23 +202,36 @@ private fun LaunchIntroOverlay(onDismiss: () -> Unit) {
             verticalArrangement = Arrangement.Center,
             modifier = Modifier.padding(horizontal = 32.dp)
         ) {
-            Surface(
-                shape = CircleShape,
-                tonalElevation = 8.dp,
-                shadowElevation = 12.dp,
-                color = MaterialTheme.colorScheme.surfaceVariant,
-                modifier = Modifier.size(104.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(120.dp)
+                    .clip(CircleShape)
+                    .background(
+                        Brush.linearGradient(
+                            colors = listOf(primaryGlow, secondaryGlow)
+                        )
+                    )
+                    .padding(3.dp)
             ) {
-                Image(
-                    painter = painterResource(id = R.drawable.img_launcher_emblem),
-                    contentDescription = "Watch Together logo",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clip(CircleShape)
-                )
+                Surface(
+                    shape = CircleShape,
+                    tonalElevation = 8.dp,
+                    shadowElevation = 14.dp,
+                    color = MaterialTheme.colorScheme.surfaceVariant,
+                    modifier = Modifier.fillMaxSize()
+                ) {
+                    Image(
+                        painter = painterResource(id = R.drawable.img_launcher_emblem),
+                        contentDescription = "Watch Together logo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                }
             }
-            Spacer(Modifier.height(20.dp))
+            Spacer(Modifier.height(22.dp))
             Text(
                 text = "WATCH TOGETHER",
                 style = MaterialTheme.typography.headlineMedium,
@@ -244,7 +240,7 @@ private fun LaunchIntroOverlay(onDismiss: () -> Unit) {
             )
             Spacer(Modifier.height(6.dp))
             Text(
-                text = "Synced Videos, Web & Live Chat",
+                text = "Synced Videos, Movie Sites & Live Chat",
                 style = MaterialTheme.typography.bodyMedium,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 textAlign = TextAlign.Center
@@ -252,7 +248,7 @@ private fun LaunchIntroOverlay(onDismiss: () -> Unit) {
             Spacer(Modifier.height(28.dp))
             Surface(
                 shape = RoundedCornerShape(999.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.9f),
                 tonalElevation = 4.dp
             ) {
                 Text(
@@ -261,7 +257,7 @@ private fun LaunchIntroOverlay(onDismiss: () -> Unit) {
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier
-                        .padding(horizontal = 20.dp, vertical = 10.dp)
+                        .padding(horizontal = 22.dp, vertical = 10.dp)
                         .testTag("creator_attribution_text")
                 )
             }
@@ -294,13 +290,11 @@ private fun AuthenticatedNavHost(
                         val app = checkNotNull(this[APPLICATION_KEY])
                         val dbId = app.getString(R.string.firestore_database_id)
                         val db = FirebaseFirestore.getInstance(dbId)
-                        val pendingGuestItems = GuestSessionStore.consumePendingItemsForSignIn(app)
                         HomeViewModel(
                             repository = SyncStageRepository(db),
                             currentUserId = currentUserId,
                             displayName = displayName,
-                            photoUrl = photoUrl,
-                            pendingGuestItems = pendingGuestItems
+                            photoUrl = photoUrl
                         )
                     }
                 }

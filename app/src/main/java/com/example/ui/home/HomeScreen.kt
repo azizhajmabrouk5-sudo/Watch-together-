@@ -1,5 +1,6 @@
 package com.example.ui.home
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -66,6 +67,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
@@ -123,9 +126,31 @@ fun HomeScreen(
             }
         }
     ) { innerPadding ->
+        val primaryGlow = MaterialTheme.colorScheme.primary
+        val secondaryGlow = MaterialTheme.colorScheme.secondary
         Box(
             modifier = Modifier
                 .fillMaxSize()
+                .drawBehind {
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(primaryGlow.copy(alpha = 0.16f), Color.Transparent),
+                            center = Offset(size.width * 0.9f, size.height * 0.08f),
+                            radius = size.width * 0.85f
+                        ),
+                        radius = size.width * 0.85f,
+                        center = Offset(size.width * 0.9f, size.height * 0.08f)
+                    )
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(secondaryGlow.copy(alpha = 0.12f), Color.Transparent),
+                            center = Offset(size.width * 0.08f, size.height * 0.45f),
+                            radius = size.width * 0.7f
+                        ),
+                        radius = size.width * 0.7f,
+                        center = Offset(size.width * 0.08f, size.height * 0.45f)
+                    )
+                }
                 .padding(innerPadding),
             contentAlignment = Alignment.TopCenter
         ) {
@@ -433,33 +458,45 @@ private fun HomeHeader(
     photoUrl: String?,
     onSignOut: () -> Unit
 ) {
+    val ringBrush = Brush.linearGradient(
+        colors = listOf(MaterialTheme.colorScheme.primary, MaterialTheme.colorScheme.secondary)
+    )
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            if (!photoUrl.isNullOrBlank()) {
-                AsyncImage(
-                    model = photoUrl,
-                    contentDescription = "$displayName avatar",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .size(44.dp)
-                        .clip(CircleShape)
-                )
-            } else {
-                Surface(
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(44.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Text(
-                            text = displayName.firstOrNull()?.uppercase() ?: "S",
-                            style = MaterialTheme.typography.titleMedium,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer
-                        )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(ringBrush)
+                    .padding(2.dp)
+            ) {
+                if (!photoUrl.isNullOrBlank()) {
+                    AsyncImage(
+                        model = photoUrl,
+                        contentDescription = "$displayName avatar",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(CircleShape)
+                    )
+                } else {
+                    Surface(
+                        shape = CircleShape,
+                        color = MaterialTheme.colorScheme.primaryContainer,
+                        modifier = Modifier.fillMaxSize()
+                    ) {
+                        Box(contentAlignment = Alignment.Center) {
+                            Text(
+                                text = displayName.firstOrNull()?.uppercase() ?: "W",
+                                style = MaterialTheme.typography.titleMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
                     }
                 }
             }
@@ -468,7 +505,8 @@ private fun HomeHeader(
                 Text(
                     text = "WATCH TOGETHER",
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
+                    color = MaterialTheme.colorScheme.secondary,
+                    fontWeight = FontWeight.Bold
                 )
                 Text(
                     text = "Hey, ${displayName.substringBefore(" ")}",
@@ -480,17 +518,23 @@ private fun HomeHeader(
             }
         }
 
-        IconButton(
-            onClick = onSignOut,
-            modifier = Modifier
-                .size(48.dp)
-                .testTag("sign_out_button")
+        Surface(
+            shape = CircleShape,
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.7f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.4f))
         ) {
-            Icon(
-                imageVector = Icons.AutoMirrored.Filled.ExitToApp,
-                contentDescription = "Sign out",
-                tint = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            IconButton(
+                onClick = onSignOut,
+                modifier = Modifier
+                    .size(48.dp)
+                    .testTag("sign_out_button")
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Filled.ExitToApp,
+                    contentDescription = "Sign out",
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
         }
     }
 }
@@ -504,15 +548,25 @@ private fun HeroStageCard(
     onJoinClicked: () -> Unit
 ) {
     Card(
-        shape = RoundedCornerShape(22.dp),
+        shape = RoundedCornerShape(24.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(
+            1.dp,
+            Brush.linearGradient(
+                colors = listOf(
+                    MaterialTheme.colorScheme.primary.copy(alpha = 0.42f),
+                    MaterialTheme.colorScheme.secondary.copy(alpha = 0.30f)
+                )
+            )
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 8.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(146.dp)
+                    .height(156.dp)
             ) {
                 Image(
                     painter = painterResource(id = R.drawable.img_watch_party_hero),
@@ -526,20 +580,37 @@ private fun HeroStageCard(
                         .background(
                             Brush.verticalGradient(
                                 colors = listOf(
-                                    Color.Transparent,
+                                    Color.Black.copy(alpha = 0.12f),
                                     MaterialTheme.colorScheme.surface
                                 )
                             )
                         )
                 )
+                Surface(
+                    color = MaterialTheme.colorScheme.background.copy(alpha = 0.75f),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.secondary.copy(alpha = 0.4f)),
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(12.dp)
+                ) {
+                    Text(
+                        text = "PRIVATE THEATER",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomStart)
-                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                        .padding(horizontal = 16.dp, vertical = 12.dp)
                 ) {
                     Text(
                         text = "Start a Private Watch Party",
                         style = MaterialTheme.typography.headlineSmall,
+                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
@@ -551,25 +622,26 @@ private fun HeroStageCard(
             }
 
             Column(
-                modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 Button(
                     onClick = onHostClicked,
                     enabled = !isBusy,
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = Color.White
                     ),
+                    elevation = ButtonDefaults.buttonElevation(defaultElevation = 4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .height(52.dp)
                         .testTag("host_party_button")
                 ) {
-                    Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.size(20.dp))
+                    Icon(Icons.Filled.PlayCircle, contentDescription = null, modifier = Modifier.size(22.dp))
                     Spacer(Modifier.width(8.dp))
-                    Text("Host Private Watch Party", style = MaterialTheme.typography.labelLarge)
+                    Text("Host Private Watch Party", style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold)
                 }
 
                 Row(
@@ -599,6 +671,14 @@ private fun HeroStageCard(
                         onClick = onJoinClicked,
                         enabled = !isBusy && MediaUrlParser.extractInviteCode(joinCode) != null,
                         shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(
+                            1.dp,
+                            if (MediaUrlParser.extractInviteCode(joinCode) != null) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.outline
+                            }
+                        ),
                         modifier = Modifier
                             .height(54.dp)
                             .testTag("join_room_button")
@@ -626,22 +706,24 @@ private fun QuickModeCard(
     onClick: () -> Unit
 ) {
     Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.78f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.28f)),
+        tonalElevation = 3.dp,
         modifier = Modifier
-            .width(150.dp)
-            .clip(RoundedCornerShape(16.dp))
+            .width(154.dp)
+            .clip(RoundedCornerShape(18.dp))
             .clickable(onClick = onClick)
     ) {
         Column(modifier = Modifier.padding(14.dp)) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
+                    .size(40.dp)
+                    .clip(RoundedCornerShape(12.dp))
                     .background(accent.copy(alpha = 0.18f)),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = accent, modifier = Modifier.size(21.dp))
             }
             Spacer(Modifier.height(10.dp))
             Text(
@@ -797,7 +879,8 @@ private fun WatchRoomCard(
 
     Card(
         shape = RoundedCornerShape(18.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.85f)),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -910,8 +993,9 @@ private fun WatchRoomCard(
 @Composable
 private fun EmptyRoomsCard(onHostClicked: () -> Unit) {
     Card(
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(22.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -1020,8 +1104,8 @@ private fun CreateRoomDialog(
                                         sourceTitle = "Big Buck Bunny"
                                     }
                                     SourceType.WEB -> {
-                                        sourceUrl = "https://m.youtube.com"
-                                        sourceTitle = "YouTube Mobile Site"
+                                        sourceUrl = "https://archive.org/details/feature_films"
+                                        sourceTitle = "Internet Archive Movies"
                                     }
                                     SourceType.VIDEO -> {
                                         sourceUrl = "https://commondatastorage.googleapis.com/gtv-videos-bucket/sample/Sintel.mp4"

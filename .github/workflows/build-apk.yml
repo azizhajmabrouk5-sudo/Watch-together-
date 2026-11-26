@@ -79,8 +79,12 @@ jobs:
           elif [ ! -s app/google-services.json ] && [ -n "$GOOGLE_SERVICES_JSON_BASE64" ]; then
             echo "$GOOGLE_SERVICES_JSON_BASE64" | tr -d '[:space:]' | base64 -d > app/google-services.json
             echo "Restored app/google-services.json from GOOGLE_SERVICES_JSON_BASE64 secret."
-          elif [ ! -s app/google-services.json ]; then
-            echo "Note: app/google-services.json not present; building APK with Guest Mode enabled."
+          fi
+          if [ -s app/google-services.json ]; then
+            python3 -m json.tool app/google-services.json >/dev/null
+            echo "Verified app/google-services.json is valid JSON."
+          else
+            echo "::warning::app/google-services.json is missing. Add GOOGLE_SERVICES_JSON in GitHub Repository Secrets so Google Sign-In works in the built APK."
           fi
 
       - name: Build Debug APK
