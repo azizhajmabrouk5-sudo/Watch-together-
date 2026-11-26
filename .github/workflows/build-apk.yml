@@ -69,7 +69,29 @@ jobs:
           cache-provider: basic
 
       - name: Build Debug APK
-        run: gradle :app:assembleDebug --no-daemon --stacktrace --console=plain -Dorg.gradle.jvmargs="-Xmx3g -Dfile.encoding=UTF-8"
+        run: |
+          set -o pipefail
+          if ! gradle :app:assembleDebug \
+            --no-daemon \
+            --no-configuration-cache \
+            --max-workers=2 \
+            --console=plain \
+            -Dorg.gradle.jvmargs="-Xmx3g -XX:MaxMetaspaceSize=768m -Dfile.encoding=UTF-8" \
+            2>&1 | tee gradle-build.log; then
+            echo ""
+            echo "===== BUILD FAILURE SUMMARY ====="
+            grep -n -E "^> Task .* FAILED|^FAILURE:|\* What went wrong:|Caused by:" gradle-build.log | tail -n 30 || true
+            echo "===== LAST 40 LOG LINES ====="
+            tail -n 40 gradle-build.log || true
+            exit 1
+          fi
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v6
+        with:
+          name: gradle-build-log
+          path: gradle-build.log
 
       - name: Prepare APK artifact
         run: cp app/build/outputs/apk/debug/app-debug.apk watch-together-debug.apk
